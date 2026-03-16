@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">星榫</string> <!-- 确保这个存在 -->
+    <string name="star_name">星榫</string>
+    <string name="nebulalock_name">NebulaLock</string>
+    <string name="chinese_tagline">星图万千，唯榫能扣</string>
+    <string name="english_tagline">A thousand stars, one fitting joint</string>
+    <string name="home_title">主页</string>
+    <string name="settings_title">设置</string>
+    <string name="nfc_service_description">NebulaLock NFC 传输服务</string>
+    <string name="aid_group_description">NebulaLock 安全传输</string>
+</resources>
