@@ -118,7 +118,7 @@ private fun MainPage(
                             modifier = Modifier.weight(1f)
                         )
                         Text(
-                            text = "v1.0",
+                            text = "v1.1",
                             color = TextSecondary,
                             style = MaterialTheme.typography.bodyMedium
                         )

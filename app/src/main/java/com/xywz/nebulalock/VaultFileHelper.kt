@@ -7,17 +7,28 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
-import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.security.SecureRandom
 import java.util.UUID
+
+/**
+ * 通用文件附件信息
+ */
+data class FileInfo(
+    val uuid: String,                // 随机文件名（无扩展名）
+    val iv: ByteArray,               // 加密 IV
+    val originalName: String,        // 原始文件名（含扩展名）
+    val size: Long,                  // 文件大小（字节）
+    val mimeType: String? = null     // MIME 类型（可选，用于分享）
+)
 
 object VaultFileHelper {
 
     private const val FOLDER_NAME = "NebulaLock"
     private const val IMAGES_SUBFOLDER = "images"
+    private const val FILES_SUBFOLDER = "files"
 
-    // 改为公开方法，以便 NFC 传输中调用
+    // 获取根目录
     fun getRootFolder(): File? {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val root = Environment.getExternalStorageDirectory()
@@ -36,9 +47,7 @@ object VaultFileHelper {
         }
     }
 
-    /**
-     * 获取图片存储目录（NebulaLock/images/）
-     */
+    // 获取图片存储目录
     fun getImagesFolder(): File? {
         val root = getRootFolder() ?: return null
         val imagesFolder = File(root, IMAGES_SUBFOLDER)
@@ -48,6 +57,17 @@ object VaultFileHelper {
         return imagesFolder
     }
 
+    // 获取文件存储目录
+    fun getFilesFolder(): File? {
+        val root = getRootFolder() ?: return null
+        val filesFolder = File(root, FILES_SUBFOLDER)
+        if (!filesFolder.exists()) {
+            filesFolder.mkdirs()
+        }
+        return filesFolder
+    }
+
+    // 创建新保险箱
     fun createVault(
         context: Context,
         displayName: String,
@@ -115,7 +135,8 @@ object VaultFileHelper {
 
             put("encryptedContentIv", CryptoHelper.toBase64(contentIv))
             put("encryptedContent", "")
-            put("images", JSONArray()) // 初始空数组
+            put("images", JSONArray())
+            put("files", JSONArray())
         }
 
         return try {
@@ -129,6 +150,7 @@ object VaultFileHelper {
         }
     }
 
+    // 解析保险箱文件
     fun parseVaultFile(file: File): VaultInfo? {
         return try {
             val content = file.readText()
@@ -159,6 +181,7 @@ object VaultFileHelper {
         }
     }
 
+    // 扫描保险箱
     fun scanVaults(): List<VaultInfo> {
         val folder = getRootFolder() ?: return emptyList()
         return folder.listFiles { file -> file.extension == "nl" }
@@ -166,19 +189,13 @@ object VaultFileHelper {
             ?.sortedBy { it.displayName } ?: emptyList()
     }
 
-    /**
-     * 更新密码本内容（文本和图片列表）
-     * @param filePath 文件路径
-     * @param newEncryptedContent 加密后的文本内容
-     * @param newIv 文本加密用的 IV
-     * @param images 图片信息列表
-     * @return 是否成功
-     */
-    fun updateVaultContent(
+    // 更新保险箱内容（文本、图片、文件附件）
+    fun updateVaultContentWithAttachments(
         filePath: String,
         newEncryptedContent: ByteArray,
         newIv: ByteArray,
-        images: List<ImageInfo>
+        images: List<ImageInfo>,
+        files: List<FileInfo>
     ): Boolean {
         val file = File(filePath)
         if (!file.exists()) return false
@@ -199,6 +216,19 @@ object VaultFileHelper {
             }
             json.put("images", imagesArray)
 
+            val filesArray = JSONArray()
+            files.forEach { fileInfo ->
+                val obj = JSONObject().apply {
+                    put("uuid", fileInfo.uuid)
+                    put("iv", CryptoHelper.toBase64(fileInfo.iv))
+                    put("originalName", fileInfo.originalName)
+                    put("size", fileInfo.size)
+                    fileInfo.mimeType?.let { put("mimeType", it) }
+                }
+                filesArray.put(obj)
+            }
+            json.put("files", filesArray)
+
             file.writeText(json.toString(2))
             true
         } catch (e: Exception) {
@@ -207,9 +237,17 @@ object VaultFileHelper {
         }
     }
 
-    /**
-     * 保存图片到 images 文件夹，并返回 ImageInfo
-     */
+    // 兼容旧版：只更新文本和图片
+    fun updateVaultContent(
+        filePath: String,
+        newEncryptedContent: ByteArray,
+        newIv: ByteArray,
+        images: List<ImageInfo>
+    ): Boolean {
+        return updateVaultContentWithAttachments(filePath, newEncryptedContent, newIv, images, emptyList())
+    }
+
+    // 保存图片
     fun saveImage(masterKey: ByteArray, imageBytes: ByteArray): ImageInfo? {
         val imagesFolder = getImagesFolder() ?: return null
         val uuid = UUID.randomUUID().toString()
@@ -220,16 +258,14 @@ object VaultFileHelper {
             FileOutputStream(imageFile).use { out ->
                 out.write(encrypted)
             }
-            ImageInfo(uuid, iv)
+            ImageInfo(uuid, iv, "")
         } catch (e: Exception) {
             e.printStackTrace()
             null
         }
     }
 
-    /**
-     * 加载并解密图片
-     */
+    // 加载并解密图片
     fun loadImage(masterKey: ByteArray, uuid: String, iv: ByteArray): ByteArray? {
         val imagesFolder = getImagesFolder() ?: return null
         val imageFile = File(imagesFolder, uuid)
@@ -243,15 +279,55 @@ object VaultFileHelper {
         }
     }
 
-    /**
-     * 删除图片文件
-     */
+    // 删除图片文件
     fun deleteImage(uuid: String): Boolean {
         val imagesFolder = getImagesFolder() ?: return false
         val imageFile = File(imagesFolder, uuid)
         return imageFile.exists() && imageFile.delete()
     }
 
+    // ========== 新增：文件附件操作 ==========
+
+    // 保存通用文件
+    fun saveFile(masterKey: ByteArray, fileBytes: ByteArray, originalName: String, mimeType: String? = null): FileInfo? {
+        val filesFolder = getFilesFolder() ?: return null
+        val uuid = UUID.randomUUID().toString()
+        val iv = CryptoHelper.generateIv()
+        val encrypted = CryptoHelper.encryptAesGcm(fileBytes, masterKey, iv)
+        val file = File(filesFolder, uuid)
+        return try {
+            FileOutputStream(file).use { out ->
+                out.write(encrypted)
+            }
+            FileInfo(uuid, iv, originalName, fileBytes.size.toLong(), mimeType)
+        } catch (e: Exception) {
+            e.printStackTrace()
+            null
+        }
+    }
+
+    // 加载并解密文件
+    fun loadFile(masterKey: ByteArray, uuid: String, iv: ByteArray): ByteArray? {
+        val filesFolder = getFilesFolder() ?: return null
+        val file = File(filesFolder, uuid)
+        if (!file.exists()) return null
+        return try {
+            val encrypted = file.readBytes()
+            CryptoHelper.decryptAesGcm(encrypted, masterKey, iv)
+        } catch (e: Exception) {
+            e.printStackTrace()
+            null
+        }
+    }
+
+    // 删除文件
+    fun deleteFile(uuid: String): Boolean {
+        val filesFolder = getFilesFolder() ?: return false
+        val file = File(filesFolder, uuid)
+        return file.exists() && file.delete()
+    }
+
+    // 更新保险箱凭证
     fun updateVaultCredentials(
         filePath: String,
         masterKey: ByteArray,
@@ -336,6 +412,7 @@ object VaultFileHelper {
         }
     }
 
+    // 重置保险箱主密钥
     fun resetVaultMasterKey(
         filePath: String,
         newMasterKeySeed: ByteArray,
@@ -410,6 +487,8 @@ object VaultFileHelper {
 
             json.put("encryptedContentIv", CryptoHelper.toBase64(contentIv))
             json.put("encryptedContent", "")
+            json.put("images", JSONArray())
+            json.put("files", JSONArray())
 
             file.writeText(json.toString(2))
             true
@@ -419,6 +498,7 @@ object VaultFileHelper {
         }
     }
 
+    // 销毁所有保险箱
     fun destroyAllVaults(): Int {
         val folder = getRootFolder() ?: return 0
         val files = folder.listFiles { file -> file.extension == "nl" } ?: return 0
@@ -449,6 +529,7 @@ object VaultFileHelper {
         return successCount
     }
 
+    // 更新保险箱名称和文件名
     fun updateVaultNameAndFile(
         oldFilePath: String,
         newDisplayName: String,
@@ -483,6 +564,7 @@ object VaultFileHelper {
         }
     }
 
+    // 删除保险箱文件
     fun deleteVaultFile(filePath: String): Boolean {
         return try {
             val file = File(filePath)
