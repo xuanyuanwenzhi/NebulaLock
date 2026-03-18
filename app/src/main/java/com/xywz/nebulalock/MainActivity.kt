@@ -118,7 +118,7 @@ private fun MainPage(
                             modifier = Modifier.weight(1f)
                         )
                         Text(
-                            text = "v1.1",
+                            text = "v1.2",
                             color = TextSecondary,
                             style = MaterialTheme.typography.bodyMedium
                         )
@@ -346,6 +346,14 @@ private fun MainPage(
                                 onClick = {
                                     fabExpanded = false
                                     context.startActivity(Intent(context, NfcTransferActivity::class.java))
+                                }
+                            )
+                            FabMenuItem(
+                                icon = Icons.Outlined.QrCodeScanner, // 或其他合适的图标
+                                label = "2FA生成器",
+                                onClick = {
+                                    fabExpanded = false
+                                    context.startActivity(Intent(context, TwoFactorActivity::class.java))
                                 }
                             )
                         }

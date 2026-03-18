@@ -219,21 +219,27 @@ fun ResetVaultScreen(
                             decryptionMethod = decryptionMethod!!,
                             onSave = { newDisplayName, newFileName, newPwd, newQ, newA, kdf, iter, hideAlgo, hideIter, resetKey ->
                                 scope.launch {
-                                    isLoading = true
-                                    val success = withContext(Dispatchers.IO) {
-                                        try {
-                                            // 第一步：更新名称和文件名
-                                            val newFilePath = VaultFileHelper.updateVaultNameAndFile(
-                                                oldFilePath = vault.filePath,
-                                                newDisplayName = newDisplayName,
-                                                newFileName = newFileName
-                                            ) ?: return@withContext false
+                                    if (resetKey) {
+                                        // 显示进度对话框
+                                        var showProgressDialog = true
+                                        var progressMessage = "正在准备..."
 
-                                            // 第二步：根据 resetKey 决定是重置一级密钥还是仅更新凭据
-                                            if (resetKey) {
+                                        withContext(Dispatchers.IO) {
+                                            try {
+                                                // 第一步：更新名称和文件名
+                                                val newFilePath = VaultFileHelper.updateVaultNameAndFile(
+                                                    oldFilePath = vault.filePath,
+                                                    newDisplayName = newDisplayName,
+                                                    newFileName = newFileName
+                                                ) ?: throw Exception("更新文件名失败")
+
+                                                // 生成新主密钥种子
                                                 val newSeed = CryptoHelper.generateSalt(32)
-                                                VaultFileHelper.resetVaultMasterKey(
+
+                                                // 调用新版重置函数（需传入旧密钥和进度回调）
+                                                val success = VaultFileHelper.resetVaultMasterKey(
                                                     filePath = newFilePath,
+                                                    oldMasterKey = key,
                                                     newMasterKeySeed = newSeed,
                                                     newPassword = newPwd,
                                                     newSecurityQuestion = newQ.ifBlank { null },
@@ -241,9 +247,42 @@ fun ResetVaultScreen(
                                                     kdf = kdf,
                                                     iterations = iter,
                                                     hideAlgorithm = hideAlgo,
-                                                    hideIterations = hideIter
+                                                    hideIterations = hideIter,
+                                                    onProgress = { msg ->
+                                                        // 这里不能直接使用 withContext，需要使用协程作用域启动
+                                                        // 我们将通过外部作用域来处理，稍后在 EditCredentialsScreen 中定义 coroutineScope
+                                                        // 注意：这里的 onProgress 回调是在后台线程中调用的，我们需要在 EditCredentialsScreen 中获取一个协程作用域来更新 UI
+                                                        // 我们将通过一个回调函数把消息传出去，在 EditCredentialsScreen 内部更新状态
+                                                        // 但由于这个 lambda 是在当前协程中执行的，我们可以通过共享的 MutableState 来更新，但需要切换到主线程
+                                                        // 最安全的方式是使用 withContext(Dispatchers.Main)，但这里不是挂起函数上下文，所以我们需要启动一个协程
+                                                        // 我们将在 EditCredentialsScreen 中定义一个协程作用域，并在回调中使用它
+                                                        // 这里我们暂且保留，实际逻辑在 EditCredentialsScreen 中处理
+                                                    }
                                                 )
-                                            } else {
+                                                if (!success) throw Exception("重置失败")
+                                            } catch (e: Exception) {
+                                                e.printStackTrace()
+                                                withContext(Dispatchers.Main) {
+                                                    Toast.makeText(context, "重置失败: ${e.message}", Toast.LENGTH_SHORT).show()
+                                                }
+                                            }
+                                        }
+                                        showProgressDialog = false
+                                        withContext(Dispatchers.Main) {
+                                            Toast.makeText(context, "重置成功", Toast.LENGTH_SHORT).show()
+                                            (context as? ResetVaultActivity)?.finish()
+                                        }
+                                    } else {
+                                        // 不重置主密钥，只更新凭据
+                                        isLoading = true
+                                        val success = withContext(Dispatchers.IO) {
+                                            try {
+                                                val newFilePath = VaultFileHelper.updateVaultNameAndFile(
+                                                    oldFilePath = vault.filePath,
+                                                    newDisplayName = newDisplayName,
+                                                    newFileName = newFileName
+                                                ) ?: return@withContext false
+
                                                 VaultFileHelper.updateVaultCredentials(
                                                     filePath = newFilePath,
                                                     masterKey = key,
@@ -255,18 +294,18 @@ fun ResetVaultScreen(
                                                     hideAlgorithm = hideAlgo,
                                                     hideIterations = hideIter
                                                 )
+                                            } catch (e: Exception) {
+                                                e.printStackTrace()
+                                                false
                                             }
-                                        } catch (e: Exception) {
-                                            e.printStackTrace()
-                                            false
                                         }
-                                    }
-                                    isLoading = false
-                                    if (success) {
-                                        Toast.makeText(context, "重置成功", Toast.LENGTH_SHORT).show()
-                                        (context as? ResetVaultActivity)?.finish()
-                                    } else {
-                                        Toast.makeText(context, "重置失败，请检查文件名是否已存在", Toast.LENGTH_SHORT).show()
+                                        isLoading = false
+                                        if (success) {
+                                            Toast.makeText(context, "重置成功", Toast.LENGTH_SHORT).show()
+                                            (context as? ResetVaultActivity)?.finish()
+                                        } else {
+                                            Toast.makeText(context, "重置失败，请检查文件名是否已存在", Toast.LENGTH_SHORT).show()
+                                        }
                                     }
                                 }
                             },
@@ -570,6 +609,7 @@ fun DecryptOptionScreen(
         }
     }
 }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditCredentialsScreen(
@@ -591,6 +631,7 @@ fun EditCredentialsScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope() // 用于在回调中更新 UI
 
     // 从原文件路径提取当前文件名（不含扩展名）
     val currentFileName = vault.filePath.substringAfterLast('/').substringBeforeLast('.')
@@ -612,10 +653,34 @@ fun EditCredentialsScreen(
     var hideIterations by remember { mutableStateOf(false) }
     var resetMasterKey by remember { mutableStateOf(false) }
 
+    // 进度对话框状态
+    var showProgressDialog by remember { mutableStateOf(false) }
+    var progressMessage by remember { mutableStateOf("") }
+
     val algoOptions = listOf(
         KdfAlgorithm.PBKDF2_SHA256 to "PBKDF2-SHA256",
         KdfAlgorithm.PBKDF2_SHA512 to "PBKDF2-SHA512"
     )
+
+    // 进度对话框
+    if (showProgressDialog) {
+        AlertDialog(
+            onDismissRequest = { /* 不可取消 */ },
+            containerColor = CardBg,
+            title = { Text("正在重置", color = TitleColor) },
+            text = {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    CircularProgressIndicator(color = Accent)
+                    Spacer(Modifier.height(16.dp))
+                    Text(progressMessage, color = BodyColor)
+                }
+            },
+            confirmButton = { /* 无按钮 */ }
+        )
+    }
 
     Column(
         Modifier
@@ -807,6 +872,12 @@ fun EditCredentialsScreen(
                     return@Button
                 }
                 val iter = iterations.toIntOrNull() ?: 100000
+
+                if (resetMasterKey) {
+                    showProgressDialog = true
+                    progressMessage = "正在准备..."
+                }
+
                 onSave(
                     newDisplayName,
                     newFileName,

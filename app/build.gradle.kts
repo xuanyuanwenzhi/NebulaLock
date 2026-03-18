@@ -13,8 +13,8 @@ android {
         applicationId = "com.xywz.nebulalock"
         minSdk = 31
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -44,11 +44,9 @@ android {
 
     buildFeatures {
         compose = true
-        // 确保开启视图绑定（如果你的项目用到）
         viewBinding = true
     }
 
-    // 添加 Compose 编译器版本配置，避免版本冲突
     composeOptions {
         kotlinCompilerExtensionVersion = "1.5.1"
     }
@@ -77,13 +75,14 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 
-    // 恢复 constraintlayout 依赖（因为 SplashActivity 布局在用）
+    // 原有依赖
     implementation("androidx.constraintlayout:constraintlayout:2.1.4")
-    // 保留 appcompat 依赖（兼容传统 View 布局）
     implementation("androidx.appcompat:appcompat:1.7.0")
-
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
     implementation("androidx.biometric:biometric:1.2.0-alpha05")
+    implementation("androidx.security:security-crypto:1.1.0-alpha06")
+    implementation("com.google.code.gson:gson:2.10.1")
 
-
+    // 新增 ZXing 二维码扫描库
+    implementation(libs.zxing.android.embedded)
 }

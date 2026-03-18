@@ -156,37 +156,76 @@ class VaultContentActivity : BaseActivity() {
                     Pair("", ByteArray(0))
                 }
 
-                // 解析图片列表
+                // ========== 解析图片列表（优先尝试加密字段） ==========
                 val images = mutableListOf<ImageInfo>()
-                val imagesArray = json.optJSONArray("images")
-                if (imagesArray != null && imagesArray.length() > 0) {
-                    for (i in 0 until imagesArray.length()) {
-                        val obj = imagesArray.optJSONObject(i) ?: continue
-                        val uuid = obj.optString("uuid", "")
-                        val ivStr = obj.optString("iv", "")
-                        if (uuid.isBlank() || ivStr.isBlank()) continue
-
-                        val ivBytes = CryptoHelper.fromBase64(ivStr)
-                        val description = obj.optString("description", "")
-                        images.add(ImageInfo(uuid, ivBytes, description))
+                val encryptedImagesBase64 = json.optString("encryptedImages", null)
+                if (encryptedImagesBase64 != null) {
+                    // 新格式：解密 encryptedImages
+                    val encryptedData = CryptoHelper.fromBase64(encryptedImagesBase64)
+                    val jsonStr = decryptMetadata(encryptedData, masterKey)
+                    if (jsonStr != null) {
+                        val imagesArray = JSONArray(jsonStr)
+                        for (i in 0 until imagesArray.length()) {
+                            val obj = imagesArray.optJSONObject(i) ?: continue
+                            val uuid = obj.optString("uuid", "")
+                            val ivStr = obj.optString("iv", "")
+                            if (uuid.isBlank() || ivStr.isBlank()) continue
+                            val ivBytes = CryptoHelper.fromBase64(ivStr)
+                            val description = obj.optString("description", "")
+                            images.add(ImageInfo(uuid, ivBytes, description))
+                        }
+                    }
+                } else {
+                    // 旧格式：从 images 字段读取
+                    val imagesArray = json.optJSONArray("images")
+                    if (imagesArray != null) {
+                        for (i in 0 until imagesArray.length()) {
+                            val obj = imagesArray.optJSONObject(i) ?: continue
+                            val uuid = obj.optString("uuid", "")
+                            val ivStr = obj.optString("iv", "")
+                            if (uuid.isBlank() || ivStr.isBlank()) continue
+                            val ivBytes = CryptoHelper.fromBase64(ivStr)
+                            val description = obj.optString("description", "")
+                            images.add(ImageInfo(uuid, ivBytes, description))
+                        }
                     }
                 }
 
-                // 解析文件列表
+                // ========== 解析文件列表（优先尝试加密字段） ==========
                 val files = mutableListOf<FileInfo>()
-                val filesArray = json.optJSONArray("files")
-                if (filesArray != null && filesArray.length() > 0) {
-                    for (i in 0 until filesArray.length()) {
-                        val obj = filesArray.optJSONObject(i) ?: continue
-                        val uuid = obj.optString("uuid", "")
-                        val ivStr = obj.optString("iv", "")
-                        val originalName = obj.optString("originalName", "")
-                        val size = obj.optLong("size", 0L)
-                        val mimeType = obj.optString("mimeType", null)
-                        if (uuid.isBlank() || ivStr.isBlank() || originalName.isBlank()) continue
-
-                        val ivBytes = CryptoHelper.fromBase64(ivStr)
-                        files.add(FileInfo(uuid, ivBytes, originalName, size, mimeType))
+                val encryptedFilesBase64 = json.optString("encryptedFiles", null)
+                if (encryptedFilesBase64 != null) {
+                    val encryptedData = CryptoHelper.fromBase64(encryptedFilesBase64)
+                    val jsonStr = decryptMetadata(encryptedData, masterKey)
+                    if (jsonStr != null) {
+                        val filesArray = JSONArray(jsonStr)
+                        for (i in 0 until filesArray.length()) {
+                            val obj = filesArray.optJSONObject(i) ?: continue
+                            val uuid = obj.optString("uuid", "")
+                            val ivStr = obj.optString("iv", "")
+                            val originalName = obj.optString("originalName", "")
+                            val size = obj.optLong("size", 0L)
+                            val mimeType = obj.optString("mimeType", null)
+                            if (uuid.isBlank() || ivStr.isBlank() || originalName.isBlank()) continue
+                            val ivBytes = CryptoHelper.fromBase64(ivStr)
+                            files.add(FileInfo(uuid, ivBytes, originalName, size, mimeType))
+                        }
+                    }
+                } else {
+                    // 旧格式：从 files 字段读取
+                    val filesArray = json.optJSONArray("files")
+                    if (filesArray != null) {
+                        for (i in 0 until filesArray.length()) {
+                            val obj = filesArray.optJSONObject(i) ?: continue
+                            val uuid = obj.optString("uuid", "")
+                            val ivStr = obj.optString("iv", "")
+                            val originalName = obj.optString("originalName", "")
+                            val size = obj.optLong("size", 0L)
+                            val mimeType = obj.optString("mimeType", null)
+                            if (uuid.isBlank() || ivStr.isBlank() || originalName.isBlank()) continue
+                            val ivBytes = CryptoHelper.fromBase64(ivStr)
+                            files.add(FileInfo(uuid, ivBytes, originalName, size, mimeType))
+                        }
                     }
                 }
 
@@ -214,6 +253,20 @@ class VaultContentActivity : BaseActivity() {
                     onTakePhoto = { takePhoto() }
                 )
             }
+        }
+    }
+
+    /**
+     * 解密元数据（IV + 密文 -> JSON字符串）
+     */
+    private fun decryptMetadata(encryptedData: ByteArray, key: ByteArray): String? {
+        return try {
+            val iv = encryptedData.sliceArray(0..11)          // 前12字节是IV
+            val ciphertext = encryptedData.sliceArray(12 until encryptedData.size)
+            val decrypted = CryptoHelper.decryptAesGcm(ciphertext, key, iv)
+            String(decrypted)
+        } catch (e: Exception) {
+            null
         }
     }
 
@@ -251,8 +304,9 @@ class VaultContentActivity : BaseActivity() {
         try {
             val newIv = CryptoHelper.generateIv()
             val encrypted = CryptoHelper.encryptAesGcm(newContent.toByteArray(), masterKey, newIv)
+            // 注意：updateVaultContentWithAttachments 现在需要传入 masterKey 用于加密元数据
             val success = VaultFileHelper.updateVaultContentWithAttachments(
-                filePath, encrypted, newIv, images, files
+                filePath, encrypted, newIv, images, files, masterKey
             )
 
             runOnUiThread {
@@ -273,6 +327,7 @@ class VaultContentActivity : BaseActivity() {
 }
 
 // ========== Composable 核心界面 ==========
+// 以下所有 Compose 函数与原版完全相同，无需修改
 @Composable
 fun VaultContentScreen(
     initialContent: String,

@@ -4,4 +4,6 @@
         name="external_files"
         path="." />
     <external-files-path name="nebula_root" path="NebulaLock/" />
+    <!-- 新增：允许访问应用内部缓存目录（用于分享临时文件） -->
+    <cache-path name="cache" path="." />
 </paths>

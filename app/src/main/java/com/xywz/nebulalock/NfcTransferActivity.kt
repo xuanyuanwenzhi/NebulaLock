@@ -7,7 +7,7 @@ import android.nfc.Tag
 import android.nfc.tech.IsoDep
 import android.os.Bundle
 import android.provider.Settings
-import android.util.Log
+// import android.util.Log
 import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -84,7 +84,7 @@ class NfcTransferActivity : BaseActivity() {
         uri?.let {
             selectedFileUri = it
             selectedFileName = getFileNameFromUri(it) ?: "unknown"
-            Log.d(TAG, "已选择文件: $selectedFileName")
+            // Log.d(TAG, "已选择文件: $selectedFileName")
         }
     }
 
@@ -96,7 +96,7 @@ class NfcTransferActivity : BaseActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        Log.d(TAG, "onCreate")
+        // Log.d(TAG, "onCreate")
 
         initNfc()
         loadVaults()
@@ -109,10 +109,10 @@ class NfcTransferActivity : BaseActivity() {
     }
 
     private fun initNfc() {
-        Log.d(TAG, "initNfc")
+        // Log.d(TAG, "initNfc")
         nfcAdapter = NfcAdapter.getDefaultAdapter(this)
         if (nfcAdapter == null) {
-            Log.e(TAG, "设备不支持 NFC")
+            // Log.e(TAG, "设备不支持 NFC")
             showError("设备不支持 NFC")
             return
         }
@@ -120,7 +120,7 @@ class NfcTransferActivity : BaseActivity() {
     }
 
     private fun checkNfcState() {
-        Log.d(TAG, "checkNfcState: enabled=${nfcAdapter?.isEnabled}")
+        // Log.d(TAG, "checkNfcState: enabled=${nfcAdapter?.isEnabled}")
         if (nfcAdapter?.isEnabled != true) {
             message = "NFC 未开启，请点击开启"
             state = TransferState.ERROR
@@ -129,21 +129,21 @@ class NfcTransferActivity : BaseActivity() {
 
     override fun onResume() {
         super.onResume()
-        Log.d(TAG, "onResume")
+        // Log.d(TAG, "onResume")
         checkNfcState()
         if (mode == TransferMode.RECEIVE) enableReaderMode()
     }
 
     override fun onPause() {
         super.onPause()
-        Log.d(TAG, "onPause")
+        // Log.d(TAG, "onPause")
         disableReaderMode()
         readerJob?.cancel()
     }
 
     override fun onDestroy() {
         super.onDestroy()
-        Log.d(TAG, "onDestroy")
+        // Log.d(TAG, "onDestroy")
         activityScope.cancel()
         NfcTransferService.clearTransferData()
     }
@@ -151,7 +151,7 @@ class NfcTransferActivity : BaseActivity() {
     // ==================== 发送方逻辑 ====================
 
     private fun prepareSend(uri: Uri, fileName: String) {
-        Log.d(TAG, "prepareSend: $fileName")
+        // Log.d(TAG, "prepareSend: $fileName")
         state = TransferState.PREPARING
         message = "正在读取文件..."
 
@@ -163,7 +163,7 @@ class NfcTransferActivity : BaseActivity() {
 
                 val sessionId = UUID.randomUUID().toString().toByteArray(Charsets.UTF_8).copyOf(16)
                 val chunks = (data.size + NfcProtocol.CHUNK_SIZE - 1) / NfcProtocol.CHUNK_SIZE
-                Log.d(TAG, "准备发送: fileName=$fileName, size=${data.size}, chunks=$chunks, sessionId=${sessionId.joinToString("") { "%02X".format(it) }}")
+                // Log.d(TAG, "准备发送: fileName=$fileName, size=${data.size}, chunks=$chunks, sessionId=${sessionId.joinToString("") { "%02X".format(it) }}")
 
                 withContext(Dispatchers.Main) {
                     pendingSendData = data
@@ -211,7 +211,7 @@ class NfcTransferActivity : BaseActivity() {
                     message = "准备发送: $fileName ($chunks 片)\n请将手机靠近接收方"
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "读取文件失败: ${e.message}")
+                // Log.e(TAG, "读取文件失败: ${e.message}")
                 withContext(Dispatchers.Main) {
                     showError("读取文件失败: ${e.message}")
                     state = TransferState.IDLE
@@ -224,7 +224,7 @@ class NfcTransferActivity : BaseActivity() {
 
     private fun enableReaderMode() {
         nfcAdapter ?: return
-        Log.d(TAG, "enableReaderMode")
+        // Log.d(TAG, "enableReaderMode")
 
         val flags = NfcAdapter.FLAG_READER_NFC_A or
                 NfcAdapter.FLAG_READER_NFC_B or
@@ -233,7 +233,7 @@ class NfcTransferActivity : BaseActivity() {
                 NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK
 
         nfcAdapter?.enableReaderMode(this, { tag ->
-            Log.d(TAG, "ReaderMode: 发现标签")
+            // Log.d(TAG, "ReaderMode: 发现标签")
             handleDiscoveredTag(tag)
         }, flags, null)
 
@@ -244,30 +244,30 @@ class NfcTransferActivity : BaseActivity() {
     }
 
     private fun disableReaderMode() {
-        Log.d(TAG, "disableReaderMode")
+        // Log.d(TAG, "disableReaderMode")
         nfcAdapter?.disableReaderMode(this)
     }
 
     private fun handleDiscoveredTag(tag: Tag) {
-        Log.d(TAG, "handleDiscoveredTag: tagId=${tag.id.joinToString("") { "%02X".format(it) }}")
+        // Log.d(TAG, "handleDiscoveredTag: tagId=${tag.id.joinToString("") { "%02X".format(it) }}")
         readerJob?.cancel()
         readerJob = activityScope.launch(Dispatchers.IO) {
             try {
                 val isoDep = IsoDep.get(tag) ?: run {
-                    Log.e(TAG, "不支持的标签类型")
+                    // Log.e(TAG, "不支持的标签类型")
                     withContext(Dispatchers.Main) { showError("不支持的标签类型") }
                     return@launch
                 }
 
                 isoDep.use { card ->
-                    Log.d(TAG, "连接 IsoDep...")
+                    // Log.d(TAG, "连接 IsoDep...")
                     card.connect()
                     card.timeout = 5000
-                    Log.d(TAG, "IsoDep 已连接")
+                    // Log.d(TAG, "IsoDep 已连接")
 
                     // 获取本地最大接收长度
                     val localMaxReceive = card.maxTransceiveLength
-                    Log.d(TAG, "本地最大接收长度: $localMaxReceive 字节")
+                    // Log.d(TAG, "本地最大接收长度: $localMaxReceive 字节")
 
                     // 1. 选择 AID
                     val selectApdu = NfcProtocol.createApdu(
@@ -276,12 +276,12 @@ class NfcTransferActivity : BaseActivity() {
                         p2 = 0x00,
                         data = NfcProtocol.AID
                     )
-                    Log.d(TAG, "发送 SELECT APDU: ${selectApdu.joinToString("") { "%02X".format(it) }}")
+                    // Log.d(TAG, "发送 SELECT APDU: ${selectApdu.joinToString("") { "%02X".format(it) }}")
                     val selectResp = card.transceive(selectApdu)
-                    Log.d(TAG, "SELECT 响应: ${selectResp.joinToString("") { "%02X".format(it) }}")
+                    // Log.d(TAG, "SELECT 响应: ${selectResp.joinToString("") { "%02X".format(it) }}")
                     val (selectData, selectSw) = NfcProtocol.parseResponse(selectResp)
                     val swHex = selectSw.joinToString("") { "%02X".format(it) }
-                    Log.d(TAG, "SELECT 解析: 数据长度=${selectData?.size}, 状态码=$swHex")
+                    // Log.d(TAG, "SELECT 解析: 数据长度=${selectData?.size}, 状态码=$swHex")
 
                     if (!selectSw.contentEquals(NfcProtocol.SW_SUCCESS)) {
                         withContext(Dispatchers.Main) {
@@ -296,12 +296,12 @@ class NfcTransferActivity : BaseActivity() {
                         message = "正在握手..."
                     }
                     val handshakeApdu = NfcProtocol.createApdu(NfcProtocol.INS_HANDSHAKE)
-                    Log.d(TAG, "发送 HANDSHAKE APDU: ${handshakeApdu.joinToString("") { "%02X".format(it) }}")
+                    // Log.d(TAG, "发送 HANDSHAKE APDU: ${handshakeApdu.joinToString("") { "%02X".format(it) }}")
                     val handshakeResp = card.transceive(handshakeApdu)
-                    Log.d(TAG, "HANDSHAKE 响应: ${handshakeResp.joinToString("") { "%02X".format(it) }}")
+                    // Log.d(TAG, "HANDSHAKE 响应: ${handshakeResp.joinToString("") { "%02X".format(it) }}")
                     val (handshakeData, handshakeSw) = NfcProtocol.parseResponse(handshakeResp)
                     val handshakeSwHex = handshakeSw.joinToString("") { "%02X".format(it) }
-                    Log.d(TAG, "HANDSHAKE 解析: 数据长度=${handshakeData?.size}, 状态码=$handshakeSwHex")
+                    // Log.d(TAG, "HANDSHAKE 解析: 数据长度=${handshakeData?.size}, 状态码=$handshakeSwHex")
 
                     if (!handshakeSw.contentEquals(NfcProtocol.SW_SUCCESS) || handshakeData == null) {
                         withContext(Dispatchers.Main) { showError("握手失败 (SW=$handshakeSwHex)") }
@@ -309,7 +309,7 @@ class NfcTransferActivity : BaseActivity() {
                     }
                     val handshake = NfcProtocol.HandshakePacket.fromBytes(handshakeData)
                         ?: run {
-                            Log.e(TAG, "握手数据解析失败")
+                            // Log.e(TAG, "握手数据解析失败")
                             withContext(Dispatchers.Main) { showError("握手数据错误") }
                             return@use
                         }
@@ -320,17 +320,17 @@ class NfcTransferActivity : BaseActivity() {
                     // 获取发送方能力
                     val senderCap = handshake.capability
                     val senderMaxResponse = senderCap?.maxResponseSize ?: 1024
-                    Log.d(TAG, "发送方最大响应长度: $senderMaxResponse 字节")
+                    // Log.d(TAG, "发送方最大响应长度: $senderMaxResponse 字节")
 
                     // 双方能接受的最大响应长度取最小值
                     val effectiveMaxResponse = minOf(localMaxReceive, senderMaxResponse)
-                    Log.d(TAG, "有效最大响应长度: $effectiveMaxResponse 字节")
+                    // Log.d(TAG, "有效最大响应长度: $effectiveMaxResponse 字节")
 
                     // 计算每批最多能请求多少个分片
                     val maxChunksPerBatch = (effectiveMaxResponse - 20) / (NfcProtocol.CHUNK_SIZE + 8)
-                    Log.d(TAG, "每批最多可请求 $maxChunksPerBatch 个分片")
+                    // Log.d(TAG, "每批最多可请求 $maxChunksPerBatch 个分片")
 
-                    Log.d(TAG, "握手成功: fileName=${handshake.fileName}, totalChunks=${handshake.totalChunks}, totalSize=${handshake.totalSize}, checksum=${handshake.checksum.joinToString("") { "%02X".format(it) }}")
+                    // Log.d(TAG, "握手成功: fileName=${handshake.fileName}, totalChunks=${handshake.totalChunks}, totalSize=${handshake.totalSize}, checksum=${handshake.checksum.joinToString("") { "%02X".format(it) }}")
 
                     withContext(Dispatchers.Main) {
                         totalChunks = handshake.totalChunks
@@ -351,34 +351,34 @@ class NfcTransferActivity : BaseActivity() {
 
                         val bulkReq = NfcProtocol.BulkRequest(handshake.sessionId, index, batchSize)
                         val bulkApdu = NfcProtocol.createApdu(NfcProtocol.INS_BULK_CHUNK, data = bulkReq.toBytes())
-                        Log.d(TAG, "发送 BULK_CHUNK 请求: start=$index, count=$batchSize")
+                        // Log.d(TAG, "发送 BULK_CHUNK 请求: start=$index, count=$batchSize")
                         val bulkResp = card.transceive(bulkApdu)
-                        Log.d(TAG, "BULK_CHUNK 响应: ${bulkResp.joinToString("") { "%02X".format(it) }}")
+                        // Log.d(TAG, "BULK_CHUNK 响应: ${bulkResp.joinToString("") { "%02X".format(it) }}")
                         val (bulkData, bulkSw) = NfcProtocol.parseResponse(bulkResp)
                         val bulkSwHex = bulkSw.joinToString("") { "%02X".format(it) }
 
                         if (!bulkSw.contentEquals(NfcProtocol.SW_SUCCESS) || bulkData == null) {
-                            Log.e(TAG, "批量请求失败, SW=$bulkSwHex")
+                            // Log.e(TAG, "批量请求失败, SW=$bulkSwHex")
                             withContext(Dispatchers.Main) { showError("批量请求失败 (SW=$bulkSwHex)") }
                             return@use
                         }
 
                         val bulkResponse = NfcProtocol.BulkResponse.fromBytes(bulkData)
                             ?: run {
-                                Log.e(TAG, "批量响应解析失败")
+                                // Log.e(TAG, "批量响应解析失败")
                                 withContext(Dispatchers.Main) { showError("批量响应数据错误") }
                                 return@use
                             }
 
                         if (!bulkResponse.sessionId.contentEquals(handshake.sessionId)) {
-                            Log.e(TAG, "会话 ID 不匹配")
+                            // Log.e(TAG, "会话 ID 不匹配")
                             withContext(Dispatchers.Main) { showError("会话 ID 不匹配") }
                             return@use
                         }
 
                         for ((chunkIdx, chunkData) in bulkResponse.chunks) {
                             receivedChunks[chunkIdx] = chunkData
-                            Log.d(TAG, "分片 $chunkIdx 接收成功，大小 ${chunkData.size}")
+                            // Log.d(TAG, "分片 $chunkIdx 接收成功，大小 ${chunkData.size}")
                         }
 
                         // 按实际收到的分片数推进索引
@@ -407,24 +407,24 @@ class NfcTransferActivity : BaseActivity() {
                         message = "正在校验..."
                     }
                     val verifyApdu = NfcProtocol.createApdu(NfcProtocol.INS_VERIFY)
-                    Log.d(TAG, "发送 VERIFY APDU: ${verifyApdu.joinToString("") { "%02X".format(it) }}")
+                    // Log.d(TAG, "发送 VERIFY APDU: ${verifyApdu.joinToString("") { "%02X".format(it) }}")
                     val verifyResp = card.transceive(verifyApdu)
-                    Log.d(TAG, "VERIFY 响应: ${verifyResp.joinToString("") { "%02X".format(it) }}")
+                    // Log.d(TAG, "VERIFY 响应: ${verifyResp.joinToString("") { "%02X".format(it) }}")
                     val (verifyData, verifySw) = NfcProtocol.parseResponse(verifyResp)
                     val verifySwHex = verifySw.joinToString("") { "%02X".format(it) }
-                    Log.d(TAG, "VERIFY 解析: 数据长度=${verifyData?.size}, 状态码=$verifySwHex")
+                    // Log.d(TAG, "VERIFY 解析: 数据长度=${verifyData?.size}, 状态码=$verifySwHex")
                     if (!verifySw.contentEquals(NfcProtocol.SW_SUCCESS) || verifyData == null) {
                         withContext(Dispatchers.Main) { showError("校验失败 (SW=$verifySwHex)") }
                         return@use
                     }
                     val finalPacket = NfcProtocol.FinalPacket.fromBytes(verifyData)
                         ?: run {
-                            Log.e(TAG, "校验数据解析失败")
+                            // Log.e(TAG, "校验数据解析失败")
                             withContext(Dispatchers.Main) { showError("校验数据错误") }
                             return@use
                         }
                     if (!finalPacket.sessionId.contentEquals(handshake.sessionId)) {
-                        Log.e(TAG, "校验会话 ID 不匹配")
+                        // Log.e(TAG, "校验会话 ID 不匹配")
                         withContext(Dispatchers.Main) { showError("会话 ID 不匹配") }
                         return@use
                     }
@@ -439,13 +439,13 @@ class NfcTransferActivity : BaseActivity() {
                     }
                     val calcChecksum = NfcProtocol.calculateChecksum(assembledData)
                     if (!calcChecksum.contentEquals(handshake.checksum)) {
-                        Log.e(TAG, "数据校验和错误, 计算值=${calcChecksum.joinToString("") { "%02X".format(it) }}, 期望值=${handshake.checksum.joinToString("") { "%02X".format(it) }}")
+                        // Log.e(TAG, "数据校验和错误, 计算值=${calcChecksum.joinToString("") { "%02X".format(it) }}, 期望值=${handshake.checksum.joinToString("") { "%02X".format(it) }}")
                         withContext(Dispatchers.Main) { showError("数据校验和错误") }
                         return@use
                     }
 
                     receivedData = assembledData
-                    Log.d(TAG, "传输完成，总大小 ${assembledData.size}")
+                    // Log.d(TAG, "传输完成，总大小 ${assembledData.size}")
                     withContext(Dispatchers.Main) {
                         state = TransferState.COMPLETE
                         message = "接收完成！点击保存"
@@ -453,7 +453,7 @@ class NfcTransferActivity : BaseActivity() {
                     }
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "传输异常", e)
+                // Log.e(TAG, "传输异常", e)
                 withContext(Dispatchers.Main) {
                     showError("传输异常: ${e.message}")
                 }
@@ -483,7 +483,7 @@ class NfcTransferActivity : BaseActivity() {
                 // 不再强制加 .nl 后缀，保留原文件名
                 val safeName = handshake.fileName.replace(Regex("[^a-zA-Z0-9\\u4e00-\\u9fa5.-]"), "_")
                 val file = File(folder, safeName)
-                Log.d(TAG, "保存文件到: ${file.absolutePath}")
+                // Log.d(TAG, "保存文件到: ${file.absolutePath}")
 
                 FileOutputStream(file).use { it.write(receivedData) }
 
@@ -497,7 +497,7 @@ class NfcTransferActivity : BaseActivity() {
                     loadVaults()
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "保存文件失败", e)
+                // Log.e(TAG, "保存文件失败", e)
                 withContext(Dispatchers.Main) {
                     Toast.makeText(this@NfcTransferActivity, "保存失败: ${e.message}", Toast.LENGTH_SHORT).show()
                 }
@@ -514,7 +514,7 @@ class NfcTransferActivity : BaseActivity() {
     }
 
     private fun resetReceiveState() {
-        Log.d(TAG, "resetReceiveState")
+        // Log.d(TAG, "resetReceiveState")
         receivedHandshake = null
         receivedChunks.clear()
         receivedData = byteArrayOf()
@@ -527,7 +527,7 @@ class NfcTransferActivity : BaseActivity() {
     }
 
     private fun resetSendState() {
-        Log.d(TAG, "resetSendState")
+        // Log.d(TAG, "resetSendState")
         NfcTransferService.clearTransferData()
         pendingSendData = null
         pendingSendFileName = null
@@ -554,7 +554,7 @@ class NfcTransferActivity : BaseActivity() {
     }
 
     private fun showError(msg: String) {
-        Log.e(TAG, "showError: $msg")
+        // Log.e(TAG, "showError: $msg")
         state = TransferState.ERROR
         message = msg
         errorDetail = msg
